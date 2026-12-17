@@ -215,7 +215,7 @@ jobs:
           fi
 
           # ── looking-glass (kvmfr) expected packages ──────────
-          if [[ "${{ matrix.kmod }}" == "looking-glass" ]]; then
+          if [[ "${{ matrix.kmod }}" == "kvmfr" ]]; then
             ls output/${{ matrix.kmod }}/kmod-kvmfr-*.rpm \
               || { echo "kmod-kvmfr package missing"; exit 1; }
             ls output/${{ matrix.kmod }}/kvmfr-kmod-common-*.rpm \
