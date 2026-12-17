@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # ================================================================
 #  hid-fanatecff — kmod build script
+#  Built from the latest upstream release of gotzl/hid-fanatecff.
+#  (Terra's akmod was dropped: it shipped an akmod requiring a newer
+#  hid-fanatecff-kmod-common than Terra published, breaking installs.)
 # ================================================================
 
 set -Eeuo pipefail
 
+# ── Styling ───────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
 
@@ -20,8 +24,9 @@ say "${MAGENTA}${BOLD}║   ◈  hid-fanatecff kmod build           ║${NC}"
 say "${MAGENTA}${BOLD}╚══════════════════════════════════════════╝${NC}"
 say ""
 
-mkdir -p /var/tmp
-chmod 1777 /var/tmp
+# ── Paths ─────────────────────────────────────────────────────
+BUILDROOT="/kernel-modules/rpmbuild"
+SIGNDIR="/tmp/ferret-sign"
 
 # No package upgrades in this buildroot: the module must be built for
 # the kernel in the base image, which is the kernel the images ship.
@@ -34,120 +39,122 @@ KERNEL_VERSION="$(rpm -q kernel \
 [[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
 ok "Kernel version: ${KERNEL_VERSION}"
 
-# ── Install dnf5 plugins ──────────────────────────────────────
-info "Installing dnf5 plugins..."
-dnf install -y --setopt=install_weak_deps=False dnf5-plugins
-ok "dnf5 plugins installed"
+# ── Detect latest hid-fanatecff release ───────────────────────
+# Resolved via the /releases/latest redirect rather than the REST API:
+# unauthenticated API calls from shared CI runners are rate limited (403),
+# and this needs no token.
+info "Detecting latest hid-fanatecff release..."
+FTEC_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
+    https://github.com/gotzl/hid-fanatecff/releases/latest \
+    | sed 's#.*/tag/##')"
+[[ -n "$FTEC_TAG" ]] || fail "Could not detect latest hid-fanatecff release"
 
-# ── Add Terra repo ────────────────────────────────────────────
-info "Adding Terra repo..."
-dnf install --nogpgcheck \
-    --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' \
-    terra-release -y
-dnf reinstall terra-release -y
-dnf --refresh makecache
-ok "Terra repo added"
+# RPM-legal version: drop a leading 'v', and '-' is illegal in Version
+# ('~' is its rpm equivalent and sorts a prerelease before the final).
+FTEC_VERSION="$(echo "${FTEC_TAG#v}" | tr '-' '~')"
+ok "hid-fanatecff tag: ${FTEC_TAG} → RPM version: ${FTEC_VERSION}"
 
-# ── Install build deps ────────────────────────────────────────
-info "Installing build dependencies for kernel: ${KERNEL_VERSION}..."
+# ── Install build dependencies ────────────────────────────────
+info "Installing build dependencies..."
 dnf install -y --setopt=install_weak_deps=False \
     kernel-devel-matched-"${KERNEL_VERSION}" \
-    akmods
+    gcc \
+    make \
+    rpm-build \
+    git \
+    cpio \
+    kmod \
+    systemd-rpm-macros
 ok "Build dependencies installed"
 
-# ── Install signing keys for akmods ──────────────────────────
+# ── Setup rpmbuild dirs ───────────────────────────────────────
+info "Setting up rpmbuild directories..."
+mkdir -p "${BUILDROOT}/BUILD" \
+         "${BUILDROOT}/RPMS" \
+         "${BUILDROOT}/SOURCES" \
+         "${BUILDROOT}/SPECS" \
+         "${BUILDROOT}/SRPMS"
+ok "rpmbuild directories ready"
+
+# ── Clone source at latest release tag ────────────────────────
+info "Cloning hid-fanatecff ${FTEC_TAG}..."
+git clone --depth=1 --branch "${FTEC_TAG}" \
+    https://github.com/gotzl/hid-fanatecff.git \
+    "${BUILDROOT}/BUILD/hid-fanatecff-${FTEC_VERSION}"
+ok "Source cloned"
+
+# ── Create source tarball ─────────────────────────────────────
+info "Creating source tarball..."
+tar -czf "${BUILDROOT}/SOURCES/hid-fanatecff-${FTEC_VERSION}.tar.gz" \
+    --exclude=.git \
+    -C "${BUILDROOT}/BUILD" "hid-fanatecff-${FTEC_VERSION}"
+ok "Source tarball created: hid-fanatecff-${FTEC_VERSION}.tar.gz"
+
+# ── Copy spec ─────────────────────────────────────────────────
+info "Copying spec file..."
+cp /kernel-modules/hid-fanatecff/hid-fanatecff.spec "${BUILDROOT}/SPECS/"
+ok "Spec file copied"
+
+# ── Install signing keys ──────────────────────────────────────
 info "Installing signing keys for Secure Boot..."
 [[ -n "${FERRET_SB_KEY:-}" ]] || fail "FERRET_SB_KEY env var not set"
 [[ -f /ferret-sb.der ]] || fail "/ferret-sb.der not found"
-
-mkdir -p /etc/pki/akmods/private /etc/pki/akmods/certs
-chown root:akmods /etc/pki/akmods/private /etc/pki/akmods/certs
-chmod 750 /etc/pki/akmods/private
-chmod 755 /etc/pki/akmods/certs
-
-printf '%s\n' "${FERRET_SB_KEY}" > /etc/pki/akmods/private/private_key.priv
-chown root:akmods /etc/pki/akmods/private/private_key.priv
-chmod 640 /etc/pki/akmods/private/private_key.priv
-
-cp /ferret-sb.der /etc/pki/akmods/certs/public_key.der
-chown root:akmods /etc/pki/akmods/certs/public_key.der
-chmod 640 /etc/pki/akmods/certs/public_key.der
-
+mkdir -p "${SIGNDIR}"
+printf '%s\n' "${FERRET_SB_KEY}" > "${SIGNDIR}/private_key.priv"
+chmod 600 "${SIGNDIR}/private_key.priv"
+cp /ferret-sb.der "${SIGNDIR}/public_key.der"
 ok "Signing keys installed"
 
-# ── Patch akmodsbuild for container compatibility ─────────────
-warn "Applying akmodsbuild container workaround..."
-cp /usr/sbin/akmodsbuild /usr/sbin/akmodsbuild.backup
-sed -i '/if \[\[ -w \/var \]\] ; then/,/fi/d' /usr/sbin/akmodsbuild
-ok "akmodsbuild patched"
+# ── Build RPMs ────────────────────────────────────────────────
+info "Building RPMs..."
+rpmbuild -bb "${BUILDROOT}/SPECS/hid-fanatecff.spec" \
+    --define "_topdir ${BUILDROOT}" \
+    --define "kernel_version ${KERNEL_VERSION}" \
+    --define "kmod_version ${FTEC_VERSION}"
+ok "RPMs built"
 
-# ── Install akmod source package ──────────────────────────────
-info "Installing akmod-hid-fanatecff..."
-dnf install -y --setopt=install_weak_deps=False akmod-hid-fanatecff
-ok "akmod-hid-fanatecff installed"
-
-# ── Build kmod ────────────────────────────────────────────────
-info "Building hid-fanatecff kmod for ${KERNEL_VERSION}..."
-akmods --force --kernels "${KERNEL_VERSION}" --kmod hid-fanatecff
-ok "hid-fanatecff kmod built"
-
-# ── Restore akmodsbuild ───────────────────────────────────────
-mv /usr/sbin/akmodsbuild.backup /usr/sbin/akmodsbuild
-ok "akmodsbuild restored"
-
-# ── Locate built RPM ──────────────────────────────────────────
-info "Locating built hid-fanatecff kmod RPM..."
-shopt -s nullglob
-RPMS=(/var/cache/akmods/hid-fanatecff/kmod-hid-fanatecff-*.rpm)
-shopt -u nullglob
-
-[[ ${#RPMS[@]} -gt 0 ]] || \
-    (cat /var/cache/akmods/hid-fanatecff/*.failed.log 2>/dev/null; \
-     fail "No hid-fanatecff kmod RPM found in /var/cache/akmods/hid-fanatecff/")
+# ── Verify & list built RPMs ──────────────────────────────────
+info "Verifying built RPMs..."
+mapfile -t RPMS < <(find "${BUILDROOT}/RPMS" -name '*.rpm' | sort)
+[[ ${#RPMS[@]} -gt 0 ]] || fail "No RPMs found after build"
 
 ok "Built RPMs:"
 for rpm in "${RPMS[@]}"; do
     say "  ${CYAN}◈${NC}  $(basename "$rpm")"
 done
 
-# ── Verify module signatures ──────────────────────────────────
+# ── Verify module signature ───────────────────────────────────
 info "Verifying module signatures..."
-for rpm in "${RPMS[@]}"; do
-    VERIFY_DIR="$(mktemp -d)"
-    pushd "${VERIFY_DIR}" > /dev/null
-    rpm2cpio "${rpm}" | cpio -idm --quiet
+KMOD_RPM="$(printf '%s\n' "${RPMS[@]}" | grep '/kmod-hid-fanatecff-' | head -1)"
+[[ -n "${KMOD_RPM}" ]] || fail "kmod RPM not found for verification"
 
-    while IFS= read -r -d '' mod; do
-        if [[ "${mod}" == *.xz ]]; then
-            xz -dc "${mod}" > "${mod%.xz}"
-            mod="${mod%.xz}"
-        elif [[ "${mod}" == *.zst ]]; then
-            zstd -dc "${mod}" > "${mod%.zst}"
-            mod="${mod%.zst}"
-        fi
-        signer="$(modinfo -F signer "${mod}" 2>/dev/null || true)"
-        [[ -n "${signer}" ]] \
-            || fail "Unsigned module found in $(basename "${rpm}"): $(basename "${mod}")"
-        ok "Signed by '${signer}': $(basename "${mod}")"
-    done < <(find . -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print0)
+VERIFY_DIR="$(mktemp -d)"
+pushd "${VERIFY_DIR}" > /dev/null
+rpm2cpio "${KMOD_RPM}" | cpio -idm --quiet
 
-    popd > /dev/null
-    rm -rf "${VERIFY_DIR}"
-done
+found=0
+while IFS= read -r -d '' mod; do
+    found=1
+    signer="$(modinfo -F signer "${mod}" 2>/dev/null || true)"
+    [[ -n "${signer}" ]] \
+        || fail "Unsigned module found in $(basename "${KMOD_RPM}"): $(basename "${mod}")"
+    ok "Signed by '${signer}': $(basename "${mod}")"
+done < <(find . -type f -name '*.ko' -print0)
+[[ ${found} -eq 1 ]] || fail "No kernel module found inside $(basename "${KMOD_RPM}")"
+
+popd > /dev/null
+rm -rf "${VERIFY_DIR}"
 ok "All modules verified signed"
-
-# ── Download companion packages ───────────────────────────────
-info "Downloading hid-fanatecff companion packages..."
-dnf download -y --destdir /output/ \
-    --arch x86_64 --arch noarch    \
-    hid-fanatecff \
-    hid-fanatecff-akmod-modules
-ok "Companion packages downloaded"
 
 # ── Copy to output ────────────────────────────────────────────
 info "Copying RPMs to /output/..."
 cp "${RPMS[@]}" /output/
 ok "RPMs copied to /output/"
+
+# ── Cleanup ───────────────────────────────────────────────────
+info "Cleaning up build directory..."
+rm -rf "${BUILDROOT}" "${SIGNDIR}"
+ok "Cleanup complete"
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════════════╗${NC}"
