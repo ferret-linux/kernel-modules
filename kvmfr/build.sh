@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # ================================================================
-#  kvmfr — kmod build script
+#  kvmfr — kmod + Looking Glass client build script
 #  Ported from HikariKnight's kvmfr-kmod.spec (looking-glass-kvmfr-akmod)
-#  Source: module/ directory of gnif/LookingGlass (upstream Looking Glass)
+#  Source: gnif/LookingGlass (upstream Looking Glass), latest release.
+#  The client is built from the same tag as the module, because Looking
+#  Glass requires the client and the host in the VM to be one version.
 # ================================================================
 
 set -Eeuo pipefail
@@ -25,6 +27,7 @@ say ""
 
 # ── Paths ─────────────────────────────────────────────────────
 BUILDROOT="/kernel-modules/rpmbuild"
+SIGNDIR="/tmp/ferret-sign"
 
 # No package upgrades in this buildroot: the module must be built for
 # the kernel in the base image, which is the kernel the images ship.
@@ -59,10 +62,42 @@ info "Installing build dependencies..."
 dnf install -y --setopt=install_weak_deps=False \
     kernel-devel-matched-"${KERNEL_VERSION}" \
     gcc \
+    gcc-c++ \
     make \
+    cmake \
+    pkgconf-pkg-config \
+    binutils \
+    gawk \
     rpm-build \
     git \
-    systemd-rpm-macros
+    cpio \
+    kmod \
+    systemd-rpm-macros \
+    desktop-file-utils \
+    fontconfig-devel \
+    fuse3-devel \
+    libglvnd-devel \
+    gmp-devel \
+    nettle-devel \
+    spice-protocol \
+    libxkbcommon-devel \
+    elfutils-devel \
+    libunwind-devel \
+    libX11-devel \
+    libXfixes-devel \
+    libXi-devel \
+    libXinerama-devel \
+    libXScrnSaver-devel \
+    libXcursor-devel \
+    libXpresent-devel \
+    libXrandr-devel \
+    wayland-devel \
+    wayland-protocols-devel \
+    libdecor-devel \
+    libsamplerate-devel \
+    pipewire-devel \
+    pulseaudio-libs-devel \
+    usbredir-devel
 ok "Build dependencies installed"
 
 # ── Setup rpmbuild dirs ───────────────────────────────────────
@@ -75,81 +110,39 @@ mkdir -p "${BUILDROOT}/BUILD" \
 ok "rpmbuild directories ready"
 
 # ── Clone LookingGlass source at latest release tag ───────────
-# Only the module/ subdirectory (the kvmfr driver) is needed.
+# The client needs the submodules (LGMP, PureSpice, cimgui, ...).
 info "Cloning LookingGlass ${LG_TAG}..."
 git clone --depth=1 --branch "${LG_TAG}" \
+    --recurse-submodules --shallow-submodules \
     https://github.com/gnif/LookingGlass.git \
-    "${BUILDROOT}/BUILD/LookingGlass-${LG_VERSION}"
+    "${BUILDROOT}/BUILD/looking-glass-${LG_VERSION}"
+# Without .git in the tarball the client would report version UNKNOWN;
+# version.cmake reads VERSION first, as in upstream release tarballs.
+echo "${LG_TAG}" > "${BUILDROOT}/BUILD/looking-glass-${LG_VERSION}/VERSION"
 ok "Source cloned"
 
-# ── Create source tarball (module/ only) ──────────────────────
+# ── Create source tarball ─────────────────────────────────────
 info "Creating source tarball..."
-mv "${BUILDROOT}/BUILD/LookingGlass-${LG_VERSION}/module" \
-   "${BUILDROOT}/BUILD/kvmfr-${LG_VERSION}"
-tar -czf "${BUILDROOT}/SOURCES/kvmfr-${LG_VERSION}.tar.gz" \
-    -C "${BUILDROOT}/BUILD" "kvmfr-${LG_VERSION}"
-ok "Source tarball created: kvmfr-${LG_VERSION}.tar.gz"
+tar -czf "${BUILDROOT}/SOURCES/looking-glass-${LG_VERSION}.tar.gz" \
+    --exclude=.git \
+    -C "${BUILDROOT}/BUILD" "looking-glass-${LG_VERSION}"
+rm -rf "${BUILDROOT}/BUILD/looking-glass-${LG_VERSION}"
+ok "Source tarball created: looking-glass-${LG_VERSION}.tar.gz"
 
-# ── Write spec ─────────────────────────────────────────────────
-info "Writing spec file..."
-cat > "${BUILDROOT}/SPECS/kvmfr.spec" <<'SPEC_EOF'
-%global debug_package %{nil}
+# ── Install signing keys ──────────────────────────────────────
+info "Installing signing keys for Secure Boot..."
+[[ -n "${FERRET_SB_KEY:-}" ]] || fail "FERRET_SB_KEY env var not set"
+[[ -f /ferret-sb.der ]] || fail "/ferret-sb.der not found"
+mkdir -p "${SIGNDIR}"
+printf '%s\n' "${FERRET_SB_KEY}" > "${SIGNDIR}/private_key.priv"
+chmod 600 "${SIGNDIR}/private_key.priv"
+cp /ferret-sb.der "${SIGNDIR}/public_key.der"
+ok "Signing keys installed"
 
-Name:           kmod-kvmfr-%{kernel_version}
-Version:        %{kmod_version}
-Release:        1%{?dist}
-Summary:        KVM framebuffer relay kernel module for Looking Glass, built for %{kernel_version}
-License:        GPL-2.0
-URL:            https://github.com/gnif/LookingGlass
-Source0:        kvmfr-%{kmod_version}.tar.gz
-
-BuildRequires:  kernel-devel
-BuildRequires:  gcc
-BuildRequires:  make
-
-Requires:       kernel
-Requires:       kvmfr-kmod-common = %{kmod_version}
-
-%description
-KVM framebuffer relay (kvmfr) kernel module, built from the module/
-source of the upstream Looking Glass project, for kernel %{kernel_version}.
-Provides /dev/kvmfrN for use with the Looking Glass client.
-
-%package -n kvmfr-kmod-common
-Summary:        Looking Glass kvmfr module-load configuration
-License:        GPL-2.0
-
-%description -n kvmfr-kmod-common
-Loads the kvmfr kernel module at boot via modules-load.d, so it does
-not need to be loaded manually with modprobe.
-
-%prep
-%setup -q -n kvmfr-%{kmod_version}
-find . -type f -name '*.c' -exec sed -i "s/#VERSION#/%{kmod_version}/" {} \+
-
-%build
-make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=%{_builddir}/kvmfr-%{kmod_version} modules
-
-%install
-install -d %{buildroot}/usr/lib/modules/%{kernel_version}/extra/kvmfr
-install -D -m 0644 kvmfr.ko %{buildroot}/usr/lib/modules/%{kernel_version}/extra/kvmfr/kvmfr.ko
-
-install -d %{buildroot}/usr/lib/modules-load.d
-echo "kvmfr" > %{buildroot}/usr/lib/modules-load.d/kvmfr.conf
-
-%files
-/usr/lib/modules/%{kernel_version}/extra/kvmfr/kvmfr.ko
-
-%files -n kvmfr-kmod-common
-/usr/lib/modules-load.d/kvmfr.conf
-
-%changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
-- Automated build by kernel-modules
-- Kernel: %{kernel_version}
-- LookingGlass tag: %{kmod_version}
-SPEC_EOF
-ok "Spec file written"
+# ── Copy spec ─────────────────────────────────────────────────
+info "Copying spec file..."
+cp /kernel-modules/kvmfr/kvmfr.spec "${BUILDROOT}/SPECS/"
+ok "Spec file copied"
 
 # ── Build RPMs ────────────────────────────────────────────────
 info "Building RPMs..."
@@ -169,9 +162,9 @@ for rpm in "${RPMS[@]}"; do
     say "  ${CYAN}◈${NC}  $(basename "$rpm")"
 done
 
-# ── Verify kmod loads cleanly via modinfo ─────────────────────
+# ── Verify kmod is signed ─────────────────────────────────────
 info "Verifying kvmfr kmod..."
-KMOD_RPM="$(printf '%s\n' "${RPMS[@]}" | grep 'kmod-kvmfr-' | head -1)"
+KMOD_RPM="$(printf '%s\n' "${RPMS[@]}" | grep '/kmod-kvmfr-' | head -1)"
 [[ -n "${KMOD_RPM}" ]] || fail "kmod RPM not found for verification"
 
 VERIFY_DIR="$(mktemp -d)"
@@ -181,8 +174,23 @@ rpm2cpio "${KMOD_RPM}" | cpio -idm --quiet
 MOD_FILE="$(find . -type f -name 'kvmfr.ko' | head -1)"
 [[ -n "${MOD_FILE}" ]] || fail "kvmfr.ko not found inside built RPM"
 modinfo "${MOD_FILE}" > /dev/null || fail "modinfo failed on kvmfr.ko"
-ok "kvmfr.ko verified: $(modinfo -F version "${MOD_FILE}" 2>/dev/null || echo unknown)"
+signer="$(modinfo -F signer "${MOD_FILE}" 2>/dev/null || true)"
+[[ -n "${signer}" ]] || fail "kvmfr.ko is not signed"
+ok "kvmfr.ko verified: version $(modinfo -F version "${MOD_FILE}" 2>/dev/null || echo unknown), signed by '${signer}'"
 
+popd > /dev/null
+rm -rf "${VERIFY_DIR}"
+
+# ── Verify client reports the release version ─────────────────
+info "Verifying looking-glass-client..."
+CLIENT_RPM="$(printf '%s\n' "${RPMS[@]}" | grep '/looking-glass-client-' | head -1)"
+[[ -n "${CLIENT_RPM}" ]] || fail "looking-glass-client RPM not found"
+VERIFY_DIR="$(mktemp -d)"
+pushd "${VERIFY_DIR}" > /dev/null
+rpm2cpio "${CLIENT_RPM}" | cpio -idm --quiet
+grep -qaF "${LG_TAG}" usr/bin/looking-glass-client \
+    || fail "looking-glass-client does not embed version ${LG_TAG}"
+ok "looking-glass-client embeds version ${LG_TAG}"
 popd > /dev/null
 rm -rf "${VERIFY_DIR}"
 
@@ -193,7 +201,7 @@ ok "RPMs copied to /output/"
 
 # ── Cleanup ───────────────────────────────────────────────────
 info "Cleaning up build directory..."
-rm -rf "${BUILDROOT}"
+rm -rf "${BUILDROOT}" "${SIGNDIR}"
 ok "Cleanup complete"
 
 say ""

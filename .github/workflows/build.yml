@@ -220,6 +220,8 @@ jobs:
               || { echo "kmod-kvmfr package missing"; exit 1; }
             ls output/${{ matrix.kmod }}/kvmfr-kmod-common-*.rpm \
               || { echo "kvmfr-kmod-common package missing"; exit 1; }
+            ls output/${{ matrix.kmod }}/looking-glass-client-*.rpm \
+              || { echo "looking-glass-client package missing"; exit 1; }
           fi
 
       - name: Sanitize RPM filenames
