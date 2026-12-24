@@ -94,32 +94,47 @@ ZFS_MINOR_VERSION="${ZFS_MINOR_VERSION:-}"
 WORK_DIR="$(mktemp -d)"
 cd "$WORK_DIR"
 
-info "Fetching ZFS release list..."
-# Authenticate when a token is provided: shared CI runner IPs are otherwise
-# rate limited by the REST API (403). Without a token this still works for
-# local runs, just with the lower anonymous quota.
-GITHUB_API_AUTH=()
-[[ -n "${GITHUB_TOKEN:-}" ]] \
-    && GITHUB_API_AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-curl -fLsS \
-    -H "User-Agent: kernel-modules" \
-    -H "Accept: application/vnd.github+json" \
-    "${GITHUB_API_AUTH[@]}" \
-    "https://api.github.com/repos/openzfs/zfs/releases" \
-    -o zfs-releases.json
-
 if [[ -n "${ZFS_MINOR_VERSION}" ]]; then
-    ZFS_VERSION="$(jq -r \
-        --arg ZMV "zfs-${ZFS_MINOR_VERSION}" \
+    # Pinned branch (e.g. ZFS_MINOR_VERSION=2.4): take the highest stable
+    # release in it. Ordered by version, never by list position — the
+    # releases list is newest-created first, and OpenZFS ships maintenance
+    # releases for older branches (2.3.10 after 2.4.5) that must not win.
+    info "Fetching ZFS release list for branch ${ZFS_MINOR_VERSION}..."
+    # Authenticate when a token is provided: shared CI runner IPs are
+    # otherwise rate limited by the REST API (403). Without a token this
+    # still works for local runs, just with the lower anonymous quota.
+    GITHUB_API_AUTH=()
+    [[ -n "${GITHUB_TOKEN:-}" ]] \
+        && GITHUB_API_AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    curl -fLsS \
+        -H "User-Agent: kernel-modules" \
+        -H "Accept: application/vnd.github+json" \
+        "${GITHUB_API_AUTH[@]}" \
+        "https://api.github.com/repos/openzfs/zfs/releases?per_page=100" \
+        -o zfs-releases.json
+
+    ZFS_TAG="$(jq -r \
+        --arg ZMB "zfs-${ZFS_MINOR_VERSION}." \
         '[ .[] | select(.prerelease==false and .draft==false)
-               | select(.tag_name | startswith($ZMV))
-        ][0].tag_name' \
-        zfs-releases.json | cut -f2- -d-)"
+               | .tag_name | select(startswith($ZMB))
+        ] | .[]' \
+        zfs-releases.json \
+        | grep -E '^zfs-[0-9]+\.[0-9]+\.[0-9]+$' \
+        | sort -V | tail -1)"
+    ZFS_VERSION="${ZFS_TAG#zfs-}"
 else
-    ZFS_VERSION="$(jq -r \
-        '[ .[] | select(.prerelease==false and .draft==false)
-        ][0].tag_name' \
-        zfs-releases.json | cut -f2- -d-)"
+    # Default: GitHub's latest-flagged release, resolved via redirect like
+    # the other source-built kmods. This needs no token and follows the
+    # branch upstream designates latest, not whichever branch published
+    # a maintenance release most recently.
+    info "Detecting latest ZFS release..."
+    ZFS_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
+        https://github.com/openzfs/zfs/releases/latest \
+        | sed 's#.*/tag/##')"
+    [[ -n "${ZFS_TAG}" ]] || fail "Could not detect latest ZFS release"
+    [[ "${ZFS_TAG}" =~ ^zfs-[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+        || fail "Latest ZFS release is not a plain stable tag: ${ZFS_TAG}"
+    ZFS_VERSION="${ZFS_TAG#zfs-}"
 fi
 
 [[ -n "$ZFS_VERSION" && "$ZFS_VERSION" != "null" ]] \
