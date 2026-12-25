@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ================================================================
-#  xpadneo — kmod build script
+#  xpad — kmod build script (xpadneo, xone and xpad-noone)
+#
+#  negativo17 ships one companion package, xpad-kmod-common, that
+#  requires all three modules, so they are built and shipped together.
 # ================================================================
 
 set -Eeuo pipefail
@@ -16,7 +19,7 @@ fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════╗${NC}"
-say "${MAGENTA}${BOLD}║   ◈  xpadneo kmod build                 ║${NC}"
+say "${MAGENTA}${BOLD}║   ◈  xpad kmod build                    ║${NC}"
 say "${MAGENTA}${BOLD}╚══════════════════════════════════════════╝${NC}"
 say ""
 
@@ -82,28 +85,36 @@ sed -i '/if \[\[ -w \/var \]\] ; then/,/fi/d' /usr/sbin/akmodsbuild
 ok "akmodsbuild patched"
 
 # ── Install akmod source package ──────────────────────────────
-info "Installing akmod-xpadneo..."
-dnf install -y --setopt=install_weak_deps=False akmod-xpadneo
-ok "akmod-xpadneo installed"
+KMODS=(xpadneo xone xpad-noone)
+
+info "Installing akmods: ${KMODS[*]}..."
+dnf install -y --setopt=install_weak_deps=False "${KMODS[@]/#/akmod-}"
+ok "akmods installed"
 
 # ── Build kmod ────────────────────────────────────────────────
-info "Building xpadneo kmod for ${KERNEL_VERSION}..."
-akmods --force --kernels "${KERNEL_VERSION}" --kmod xpadneo
-ok "xpadneo kmod built"
+for kmod in "${KMODS[@]}"; do
+    info "Building ${kmod} kmod for ${KERNEL_VERSION}..."
+    akmods --force --kernels "${KERNEL_VERSION}" --kmod "${kmod}"
+    ok "${kmod} kmod built"
+done
 
 # ── Restore akmodsbuild ───────────────────────────────────────
 mv /usr/sbin/akmodsbuild.backup /usr/sbin/akmodsbuild
 ok "akmodsbuild restored"
 
 # ── Locate built RPM ──────────────────────────────────────────
-info "Locating built xpadneo kmod RPM..."
-shopt -s nullglob
-RPMS=(/var/cache/akmods/xpadneo/kmod-xpadneo-*.rpm)
-shopt -u nullglob
+info "Locating built kmod RPMs..."
+RPMS=()
+for kmod in "${KMODS[@]}"; do
+    shopt -s nullglob
+    built=(/var/cache/akmods/"${kmod}"/kmod-"${kmod}"-*.rpm)
+    shopt -u nullglob
 
-[[ ${#RPMS[@]} -gt 0 ]] || \
-    (cat /var/cache/akmods/xpadneo/*.failed.log 2>/dev/null; \
-     fail "No xpadneo kmod RPM found in /var/cache/akmods/xpadneo/")
+    [[ ${#built[@]} -gt 0 ]] || \
+        (cat /var/cache/akmods/"${kmod}"/*.failed.log 2>/dev/null; \
+         fail "No ${kmod} kmod RPM found in /var/cache/akmods/${kmod}/")
+    RPMS+=("${built[@]}")
+done
 
 ok "Built RPMs:"
 for rpm in "${RPMS[@]}"; do
@@ -115,7 +126,10 @@ info "Verifying module signatures..."
 for rpm in "${RPMS[@]}"; do
     VERIFY_DIR="$(mktemp -d)"
     pushd "${VERIFY_DIR}" > /dev/null
-    rpm2cpio "${rpm}" | cpio -idm --quiet
+    # Not a pipe: cpio stops reading at the archive's end, and rpm2cpio
+    # then dies of SIGPIPE if it is still writing the padding.
+    rpm2cpio "${rpm}" > payload.cpio
+    cpio -idm --quiet < payload.cpio
 
     while IFS= read -r -d '' mod; do
         if [[ "${mod}" == *.xz ]]; then
@@ -137,11 +151,11 @@ done
 ok "All modules verified signed"
 
 # ── Download companion packages ───────────────────────────────
-info "Downloading xpadneo companion packages..."
+info "Downloading the companion package..."
 dnf download -y --destdir /output/ \
     --arch x86_64 --arch noarch    \
-    xpadneo-kmod-common
-ok "Companion packages downloaded"
+    xpad-kmod-common
+ok "Companion package downloaded"
 
 # ── Copy to output ────────────────────────────────────────────
 info "Copying RPMs to /output/..."
@@ -150,6 +164,6 @@ ok "RPMs copied to /output/"
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════════════╗${NC}"
-say "${MAGENTA}${BOLD}║   ◆  xpadneo kmod build complete                ║${NC}"
+say "${MAGENTA}${BOLD}║   ◆  xpad kmod build complete                   ║${NC}"
 say "${MAGENTA}${BOLD}╚══════════════════════════════════════════════════╝${NC}"
 say ""

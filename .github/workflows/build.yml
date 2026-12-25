@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        kmod: [v4l2loopback, openrazer, nvidia, xpadneo, xone, evdi, hid-fanatecff, new-lg4ff, hid-tmff2, openzfs, zenergy, kvmfr, sc0710, wl]
+        kmod: [v4l2loopback, openrazer, nvidia, xpad, evdi, hid-fanatecff, new-lg4ff, hid-tmff2, openzfs, zenergy, kvmfr, sc0710, wl]
 
     steps:
       - name: Checkout kernel-modules
@@ -124,20 +124,14 @@ jobs:
               || { echo "nvidia companion package missing"; exit 1; }
           fi
 
-          # ── xpadneo expected packages ────────────────────────
-          if [[ "${{ matrix.kmod }}" == "xpadneo" ]]; then
-            ls output/${{ matrix.kmod }}/kmod-xpadneo-*.rpm \
-              || { echo "kmod-xpadneo package missing"; exit 1; }
-            ls output/${{ matrix.kmod }}/xpadneo-kmod-common-*.rpm \
-              || { echo "xpadneo companion package missing"; exit 1; }
-          fi
-
-          # ── xone expected packages ───────────────────────────
-          if [[ "${{ matrix.kmod }}" == "xone" ]]; then
-            ls output/${{ matrix.kmod }}/kmod-xone-*.rpm \
-              || { echo "kmod-xone package missing"; exit 1; }
-            ls output/${{ matrix.kmod }}/xone-kmod-common-*.rpm \
-              || { echo "xone companion package missing"; exit 1; }
+          # ── xpad expected packages ───────────────────────────
+          if [[ "${{ matrix.kmod }}" == "xpad" ]]; then
+            for kmod in xpadneo xone xpad-noone; do
+              ls output/${{ matrix.kmod }}/kmod-${kmod}-*.rpm \
+                || { echo "kmod-${kmod} package missing"; exit 1; }
+            done
+            ls output/${{ matrix.kmod }}/xpad-kmod-common-*.rpm \
+              || { echo "xpad-kmod-common package missing"; exit 1; }
           fi
 
           # ── wl expected packages ─────────────────────────────
