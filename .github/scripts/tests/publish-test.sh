@@ -99,7 +99,7 @@ rpm_for() {
 # named in BREAK does not build, one in AWAY can't be described.
 run() {
     local kernel="$1" d v status=0; shift
-    rm -rf "$T/describe" "$rpms"/* "$T/site" "$T/recipes"; mkdir -p "$T/describe" "$rpms"
+    rm -rf "$T/describe" "${rpms:?}"/* "$T/site" "$T/recipes"; mkdir -p "$T/describe" "$rpms"
     for d in "$@"; do
         v="${d#* }" d="${d% *}"
         mkdir -p "$T/recipes/$d" && touch "$T/recipes/$d/build.sh"
