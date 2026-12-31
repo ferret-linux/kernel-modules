@@ -1,6 +1,6 @@
 # ================================================================
 #  kernel-modules — kmod build & release workflow
-#  github.com/ferret-linux/kernel-modules
+#  github.com/reynard-linux/kernel-modules
 # ================================================================
 
 name: Build kmods
@@ -100,7 +100,7 @@ jobs:
         run: |
           mkdir -p state
           if ! gh api -H 'Accept: application/vnd.github.raw' \
-              repos/ferret-linux/ferret-linux.github.io/contents/repo/kmods/x86_64/manifest.json \
+              repos/reynard-linux/reynard-linux.github.io/contents/repo/kmods/x86_64/manifest.json \
               > state/manifest.json 2> state/error; then
             grep -q 'HTTP 404' state/error || { cat state/error >&2; exit 1; }
             rm state/manifest.json
@@ -188,7 +188,7 @@ jobs:
       - name: Checkout the website
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ferret-linux/ferret-linux.github.io
+          repository: reynard-linux/reynard-linux.github.io
           token: ${{ secrets.WEBSITE_REPO_PAT }}
           path: website
 

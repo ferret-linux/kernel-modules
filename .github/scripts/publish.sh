@@ -62,7 +62,7 @@ if ((${#new[@]})); then
     cp "$work/manifest.json" "$dir/manifest.json"
     git -C "$website" add repo/kmods
     git -C "$website" commit -q -m "repo: update kmods repodata $(date -u '+%Y-%m-%d %H:%M UTC')"
-    # ferret-linux/packages pushes to the same repository, other files.
+    # reynard-linux/packages pushes to the same repository, other files.
     for try in 1 2 3 4 5; do
         git -C "$website" push -q && break
         ((try < 5)) || { echo "could not push the repodata" >&2; exit 1; }

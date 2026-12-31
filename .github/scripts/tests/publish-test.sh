@@ -16,7 +16,7 @@ T="$(mktemp -d)"
 # On another filesystem than the work folder, as on a runner.
 rpms="$(mktemp -d -p /dev/shm)"
 trap 'rm -rf "$T" "$rpms"' EXIT
-export T GNUPGHOME="$T/gnupg" GITHUB_REPOSITORY=ferret-linux/kernel-modules
+export T GNUPGHOME="$T/gnupg" GITHUB_REPOSITORY=reynard-linux/kernel-modules
 export GIT_CONFIG_GLOBAL="$T/gitconfig"
 mkdir -p "$T/bin" "$T/release" "$T/recipes" "$GNUPGHOME"
 chmod 700 "$GNUPGHOME"
@@ -83,7 +83,7 @@ git init -q --bare "$T/website.git"
 git clone -q "$T/website.git" "$T/other" 2> /dev/null
 echo hello > "$T/other/index.html"
 git -C "$T/other" add . && git -C "$T/other" commit -qm start && git -C "$T/other" push -q
-# ferret-linux/packages, pushing at the worst moment: just before us.
+# reynard-linux/packages, pushing at the worst moment: just before us.
 printf '#!/usr/bin/env bash\ngit -C "$T/other" pull -q --rebase\ndate +%%N >> "$T/other/index.html"\ngit -C "$T/other" commit -qam packages\ngit -C "$T/other" push -q\n' > "$T/bin/packages-publishes"
 chmod +x "$T/bin/packages-publishes"
 
