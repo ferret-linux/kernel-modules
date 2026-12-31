@@ -74,11 +74,11 @@ make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=${PWD} modules
 make utils %{?_smp_mflags} CFLAGS="%{optflags}" LDFLAGS="%{build_ldflags}"
 make man/v4l2loopback-ctl.1
 
-# ── sign modules (keys pre-staged by build.sh into /tmp/ferret-sign/) ──
+# ── sign modules (keys pre-staged by build.sh into /tmp/reynard-sign/) ──
 for module in v4l2loopback.ko; do
     /usr/src/kernels/%{kernel_version}/scripts/sign-file sha256 \
-        /tmp/ferret-sign/private_key.priv \
-        /tmp/ferret-sign/public_key.der \
+        /tmp/reynard-sign/private_key.priv \
+        /tmp/reynard-sign/public_key.der \
         "${module}"
 done
 
@@ -120,6 +120,6 @@ echo 'options v4l2loopback exclusive_caps=1 card_label="OBS Virtual Camera"' \
 %{_modulesloaddir}/%{kmod_name}.conf
 
 %changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
+* %(date "+%a %b %d %Y") kernel-modules <reynard-linux> - %{kmod_version}-1
 - Automated build by kernel-modules
 - Kernel: %{kernel_version}

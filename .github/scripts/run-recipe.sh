@@ -8,7 +8,7 @@
 #
 #  BUILD_IMAGE is the image the modules are for. A run names it by
 #  digest, so everything in it is for one kernel. Only a build gets
-#  FERRET_SB_KEY, which signs the modules. CONTAINER overrides docker.
+#  REYNARD_SB_KEY, which signs the modules. CONTAINER overrides docker.
 # ================================================================
 set -euo pipefail
 
@@ -30,8 +30,8 @@ case "$mode" in
         args+=(-v "$work:/describe" -e DESCRIBE_OUT=/describe/out)
         ;;
     build)
-        args+=(-v "$out:/output" -v "$root/mok-file/ferret-sb.der:/ferret-sb.der:ro"
-            -e FERRET_SB_KEY)
+        args+=(-v "$out:/output" -v "$root/mok-file/reynard-sb.der:/reynard-sb.der:ro"
+            -e REYNARD_SB_KEY)
         ;;
     *) echo "$usage" >&2; exit 2 ;;
 esac

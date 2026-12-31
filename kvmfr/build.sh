@@ -17,7 +17,7 @@ say ""
 
 # ── Paths ─────────────────────────────────────────────────────
 BUILDROOT="/kernel-modules/rpmbuild"
-SIGNDIR="/tmp/ferret-sign"
+SIGNDIR="/tmp/reynard-sign"
 
 # ── Detect latest LookingGlass release ────────────────────────
 info "Detecting latest LookingGlass release..."
@@ -105,12 +105,12 @@ ok "Source tarball created: looking-glass-${LG_VERSION}.tar.gz"
 
 # ── Install signing keys ──────────────────────────────────────
 info "Installing signing keys for Secure Boot..."
-[[ -n "${FERRET_SB_KEY:-}" ]] || fail "FERRET_SB_KEY env var not set"
-[[ -f /ferret-sb.der ]] || fail "/ferret-sb.der not found"
+[[ -n "${REYNARD_SB_KEY:-}" ]] || fail "REYNARD_SB_KEY env var not set"
+[[ -f /reynard-sb.der ]] || fail "/reynard-sb.der not found"
 mkdir -p "${SIGNDIR}"
-printf '%s\n' "${FERRET_SB_KEY}" > "${SIGNDIR}/private_key.priv"
+printf '%s\n' "${REYNARD_SB_KEY}" > "${SIGNDIR}/private_key.priv"
 chmod 600 "${SIGNDIR}/private_key.priv"
-cp /ferret-sb.der "${SIGNDIR}/public_key.der"
+cp /reynard-sb.der "${SIGNDIR}/public_key.der"
 ok "Signing keys installed"
 
 # ── Copy spec ─────────────────────────────────────────────────

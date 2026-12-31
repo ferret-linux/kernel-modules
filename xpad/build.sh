@@ -49,19 +49,19 @@ ok "Build dependencies installed"
 
 # ── Install signing keys for akmods ──────────────────────────
 info "Installing signing keys for Secure Boot..."
-[[ -n "${FERRET_SB_KEY:-}" ]] || fail "FERRET_SB_KEY env var not set"
-[[ -f /ferret-sb.der ]] || fail "/ferret-sb.der not found"
+[[ -n "${REYNARD_SB_KEY:-}" ]] || fail "REYNARD_SB_KEY env var not set"
+[[ -f /reynard-sb.der ]] || fail "/reynard-sb.der not found"
 
 mkdir -p /etc/pki/akmods/private /etc/pki/akmods/certs
 chown root:akmods /etc/pki/akmods/private /etc/pki/akmods/certs
 chmod 750 /etc/pki/akmods/private
 chmod 755 /etc/pki/akmods/certs
 
-printf '%s\n' "${FERRET_SB_KEY}" > /etc/pki/akmods/private/private_key.priv
+printf '%s\n' "${REYNARD_SB_KEY}" > /etc/pki/akmods/private/private_key.priv
 chown root:akmods /etc/pki/akmods/private/private_key.priv
 chmod 640 /etc/pki/akmods/private/private_key.priv
 
-cp /ferret-sb.der /etc/pki/akmods/certs/public_key.der
+cp /reynard-sb.der /etc/pki/akmods/certs/public_key.der
 chown root:akmods /etc/pki/akmods/certs/public_key.der
 chmod 640 /etc/pki/akmods/certs/public_key.der
 

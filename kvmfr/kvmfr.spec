@@ -54,8 +54,8 @@ find module -type f -name '*.c' -exec sed -i "s/#VERSION#/%{kmod_version}/" {} \
 # ── kvmfr module ──────────────────────────────────────────────
 make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=${PWD}/module modules
 /usr/src/kernels/%{kernel_version}/scripts/sign-file sha256 \
-    /tmp/ferret-sign/private_key.priv \
-    /tmp/ferret-sign/public_key.der \
+    /tmp/reynard-sign/private_key.priv \
+    /tmp/reynard-sign/public_key.der \
     module/kvmfr.ko
 
 # ── client ────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/looking-glass-client.
 %{_datadir}/icons/hicolor/scalable/apps/looking-glass.svg
 
 %changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
+* %(date "+%a %b %d %Y") kernel-modules <reynard-linux> - %{kmod_version}-1
 - Automated build by kernel-modules
 - Kernel: %{kernel_version}
 - LookingGlass tag: %{kmod_version}

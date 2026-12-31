@@ -69,10 +69,10 @@ modules-load.d entry that loads hid-fanatec at boot.
 %build
 make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=${PWD} modules
 
-# ── sign module (keys pre-staged by build.sh into /tmp/ferret-sign/) ──
+# ── sign module (keys pre-staged by build.sh into /tmp/reynard-sign/) ──
 /usr/src/kernels/%{kernel_version}/scripts/sign-file sha256 \
-    /tmp/ferret-sign/private_key.priv \
-    /tmp/ferret-sign/public_key.der \
+    /tmp/reynard-sign/private_key.priv \
+    /tmp/reynard-sign/public_key.der \
     hid-fanatec.ko
 
 # ================================================================
@@ -108,6 +108,6 @@ echo "hid-fanatec" > %{buildroot}%{_modulesloaddir}/%{kmod_name}.conf
 #  Changelog
 # ================================================================
 %changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
+* %(date "+%a %b %d %Y") kernel-modules <reynard-linux> - %{kmod_version}-1
 - Automated build by kernel-modules
 - Kernel: %{kernel_version}

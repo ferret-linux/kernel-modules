@@ -59,11 +59,11 @@ Documentation and license for the sc0710 driver.
 # Upstream's make writes lib/sc0710-version.h, then builds in build/.
 make KVERSION=%{kernel_version} KBUILD_DIR=/usr/src/kernels/%{kernel_version}
 
-# ── sign modules (keys pre-staged by build.sh into /tmp/ferret-sign/) ──
+# ── sign modules (keys pre-staged by build.sh into /tmp/reynard-sign/) ──
 for module in build/sc0710.ko; do
     /usr/src/kernels/%{kernel_version}/scripts/sign-file sha256 \
-        /tmp/ferret-sign/private_key.priv \
-        /tmp/ferret-sign/public_key.der \
+        /tmp/reynard-sign/private_key.priv \
+        /tmp/reynard-sign/public_key.der \
         "${module}"
 done
 
@@ -94,6 +94,6 @@ done
 
 
 %changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
+* %(date "+%a %b %d %Y") kernel-modules <reynard-linux> - %{kmod_version}-1
 - Automated build by kernel-modules
 - Kernel: %{kernel_version}

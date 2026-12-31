@@ -153,7 +153,7 @@ jobs:
       - name: Build ${{ matrix.driver }}
         env:
           BUILD_IMAGE: ${{ needs.plan.outputs.image }}
-          FERRET_SB_KEY: ${{ secrets.FERRET_SB_KEY }}
+          REYNARD_SB_KEY: ${{ secrets.FERRET_SB_KEY }}
           DRIVER: ${{ matrix.driver }}
         run: .github/scripts/run-recipe.sh build "$DRIVER" "output/$DRIVER"
 

@@ -71,11 +71,11 @@ modules-load.d entry that loads hid-tmff-new at boot.
 make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=${PWD} modules
 make -j%(nproc) -C /usr/src/kernels/%{kernel_version} M=${PWD}/deps/hid-tminit modules
 
-# ── sign modules (keys pre-staged by build.sh into /tmp/ferret-sign/) ──
+# ── sign modules (keys pre-staged by build.sh into /tmp/reynard-sign/) ──
 for module in hid-tmff-new.ko deps/hid-tminit/hid-tminit-new.ko deps/hid-tminit/usb-tminit-new.ko; do
     /usr/src/kernels/%{kernel_version}/scripts/sign-file sha256 \
-        /tmp/ferret-sign/private_key.priv \
-        /tmp/ferret-sign/public_key.der \
+        /tmp/reynard-sign/private_key.priv \
+        /tmp/reynard-sign/public_key.der \
         "${module}"
 done
 
@@ -112,6 +112,6 @@ printf '%s\n' hid-tmff-new > %{buildroot}%{_modulesloaddir}/%{kmod_name}.conf
 %{_modulesloaddir}/%{kmod_name}.conf
 
 %changelog
-* %(date "+%a %b %d %Y") kernel-modules <ferret-linux> - %{kmod_version}-1
+* %(date "+%a %b %d %Y") kernel-modules <reynard-linux> - %{kmod_version}-1
 - Automated build by kernel-modules
 - Kernel: %{kernel_version}

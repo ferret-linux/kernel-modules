@@ -35,7 +35,7 @@ new=("$work"/new/*.rpm)
 if ((${#new[@]})); then
     gh release view "$release" --repo "$repo" > /dev/null 2>&1 \
         || gh release create "$release" --repo "$repo" --title "Kernel modules" \
-            --notes "The files behind the ferret-kmods repository. Install them with dnf."
+            --notes "The files behind the reynard-kmods repository. Install them with dnf."
     gh release upload "$release" "${new[@]}" --repo "$repo"
 
     # ── 2. Repodata and manifest ──────────────────────────────
