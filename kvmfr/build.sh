@@ -7,17 +7,7 @@
 #  Glass requires the client and the host in the VM to be one version.
 # ================================================================
 
-set -Eeuo pipefail
-
-# ── Styling ───────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
-
-say()  { printf "$@"; printf '\n'; }
-info() { say "${CYAN}◈${NC}  $*"; }
-ok()   { say "${GREEN}◆${NC}  $*"; }
-warn() { say "${YELLOW}◇${NC}  $*"; }
-fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
+source "${KMODS_LIB:?run it with .github/scripts/run-recipe.sh}"
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════╗${NC}"
@@ -29,26 +19,9 @@ say ""
 BUILDROOT="/kernel-modules/rpmbuild"
 SIGNDIR="/tmp/ferret-sign"
 
-# No package upgrades in this buildroot: the module must be built for
-# the kernel in the base image, which is the kernel the images ship.
-
-# ── Detect kernel version ─────────────────────────────────────
-info "Detecting latest kernel version..."
-KERNEL_VERSION="$(rpm -q kernel \
-    --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-    | sort -V | tail -1)"
-[[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
-ok "Kernel version: ${KERNEL_VERSION}"
-
 # ── Detect latest LookingGlass release ────────────────────────
-# Resolved via the /releases/latest redirect rather than the REST API:
-# unauthenticated API calls from shared CI runners are rate limited (403),
-# and this needs no token.
 info "Detecting latest LookingGlass release..."
-LG_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
-    https://github.com/gnif/LookingGlass/releases/latest \
-    | sed 's#.*/tag/##')"
-[[ -n "$LG_TAG" ]] || fail "Could not detect latest LookingGlass release"
+LG_TAG="$(latest_release gnif/LookingGlass)"
 
 # Build an RPM-legal version from the tag:
 #   strip leading non-numeric chars (B7 -> 7)
@@ -57,9 +30,10 @@ LG_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
 LG_VERSION="$(echo "${LG_TAG}" | sed 's/^[A-Za-z]*//' | tr '-' '~')"
 ok "LookingGlass tag: ${LG_TAG} -> RPM version: ${LG_VERSION}"
 
-# ── Install build dependencies ────────────────────────────────
-info "Installing build dependencies..."
-dnf install -y --setopt=install_weak_deps=False \
+# ── What it is built from ─────────────────────────────────────
+describe_tag "https://github.com/gnif/LookingGlass.git" "${LG_TAG}"
+describe_rpms "kmod-kvmfr-${KERNEL_VERSION}" kvmfr-kmod-common looking-glass-client
+build_deps \
     kernel-devel-matched-"${KERNEL_VERSION}" \
     gcc \
     gcc-c++ \
@@ -98,7 +72,7 @@ dnf install -y --setopt=install_weak_deps=False \
     pipewire-devel \
     pulseaudio-libs-devel \
     usbredir-devel
-ok "Build dependencies installed"
+describe_done
 
 # ── Setup rpmbuild dirs ───────────────────────────────────────
 info "Setting up rpmbuild directories..."

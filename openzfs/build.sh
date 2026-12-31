@@ -3,16 +3,7 @@
 #  openzfs — kmod + utils build script
 # ================================================================
 
-set -Eeuo pipefail
-
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
-
-say()  { printf "$@"; printf '\n'; }
-info() { say "${CYAN}◈${NC}  $*"; }
-ok()   { say "${GREEN}◆${NC}  $*"; }
-warn() { say "${YELLOW}◇${NC}  $*"; }
-fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
+source "${KMODS_LIB:?run it with .github/scripts/run-recipe.sh}"
 
 cleanup() {
     [[ -n "${WORK_DIR:-}" && -d "${WORK_DIR:-}" ]] && rm -rf "${WORK_DIR}"
@@ -29,30 +20,37 @@ say ""
 mkdir -p /var/tmp
 chmod 1777 /var/tmp
 
-# Packages are never upgraded in this buildroot: the kernel module must be
-# built for the kernel the images ship, which is the kernel in the base
-# image — not whatever Fedora published after it.
-
-# ── Detect kernel version ─────────────────────────────────────
-info "Detecting latest kernel version..."
-KERNEL_VERSION="$(rpm -q kernel \
-    --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-    | sort -V | tail -1)"
-[[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
-ok "Kernel: ${KERNEL_VERSION}"
 KERNEL_SRC="/usr/src/kernels/${KERNEL_VERSION}"
 
+# ── What it is built from ─────────────────────────────────────
+# The release GitHub calls the latest, which follows the branch upstream
+# means and not whichever got a maintenance release last (2.3.10 came
+# after 2.4.5). ZFS_MINOR_VERSION=2.4 holds it to that branch instead.
+ZFS_GIT="https://github.com/openzfs/zfs.git"
+ZFS_MINOR_VERSION="${ZFS_MINOR_VERSION:-}"
+if [[ -n "${ZFS_MINOR_VERSION}" ]]; then
+    need_git
+    ZFS_TAG="$(git ls-remote --tags --refs "${ZFS_GIT}" "refs/tags/zfs-${ZFS_MINOR_VERSION}.*" \
+        | sed 's#.*refs/tags/##' | sort -V | { grep -vE -- '-rc' || true; } | tail -1)"
+else
+    ZFS_TAG="$(latest_release openzfs/zfs)"
+fi
+[[ "${ZFS_TAG}" =~ ^zfs-[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || fail "Not a plain stable ZFS release: '${ZFS_TAG}'"
+ZFS_VERSION="${ZFS_TAG#zfs-}"
+ok "ZFS version: ${ZFS_VERSION}"
+describe_tag "${ZFS_GIT}" "${ZFS_TAG}"
+describe_rpms "kmod-zfs-${KERNEL_VERSION}" zfs zfs-dracut zfs-kmod-common python3-pyzfs \
+    'libnvpair[0-9]*' 'libuutil[0-9]*' 'libzfs[0-9]*' 'libzpool[0-9]*'
 # The module is built for the base image's kernel. If Fedora has already
 # pruned that exact kernel's headers, wait for the next fedora-bootc:latest
 # refresh instead of silently building for a kernel no image will run.
-dnf -q --refresh repoquery --available \
-    kernel-devel-matched-"${KERNEL_VERSION}" | grep -q . \
-    || fail "kernel-devel-matched ${KERNEL_VERSION} is not in the repos — fedora-bootc:latest is behind a Fedora kernel bump; the next run will catch up"
-ok "Kernel headers available for ${KERNEL_VERSION}"
-
-# ── Install build dependencies ────────────────────────────────
-info "Installing build dependencies..."
-dnf install -y --setopt=install_weak_deps=False \
+if [[ "$MODE" == "build" ]]; then
+    dnf -q --refresh repoquery --available \
+        kernel-devel-matched-"${KERNEL_VERSION}" | grep . > /dev/null \
+        || fail "kernel-devel-matched ${KERNEL_VERSION} is not in the repos — fedora-bootc:latest is behind a Fedora kernel bump; the next run will catch up"
+fi
+build_deps \
     kernel-devel-matched-"${KERNEL_VERSION}" \
     gcc \
     make \
@@ -80,66 +78,16 @@ dnf install -y --setopt=install_weak_deps=False \
     python3-setuptools \
     python3-cffi \
     ncompress
-ok "Build dependencies installed"
+describe_done
 
 # ── Verify kernel headers ─────────────────────────────────────
 info "Verifying kernel headers..."
 [[ -d "$KERNEL_SRC" ]] || fail "Kernel headers missing at ${KERNEL_SRC}"
 ok "Kernel headers: OK"
 
-# ── Resolve ZFS version ───────────────────────────────────────
-ZFS_MINOR_VERSION="${ZFS_MINOR_VERSION:-}"
-
 # isolated workdir — avoids /tmp collisions on repeated runs
 WORK_DIR="$(mktemp -d)"
 cd "$WORK_DIR"
-
-if [[ -n "${ZFS_MINOR_VERSION}" ]]; then
-    # Pinned branch (e.g. ZFS_MINOR_VERSION=2.4): take the highest stable
-    # release in it. Ordered by version, never by list position — the
-    # releases list is newest-created first, and OpenZFS ships maintenance
-    # releases for older branches (2.3.10 after 2.4.5) that must not win.
-    info "Fetching ZFS release list for branch ${ZFS_MINOR_VERSION}..."
-    # Authenticate when a token is provided: shared CI runner IPs are
-    # otherwise rate limited by the REST API (403). Without a token this
-    # still works for local runs, just with the lower anonymous quota.
-    GITHUB_API_AUTH=()
-    [[ -n "${GITHUB_TOKEN:-}" ]] \
-        && GITHUB_API_AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
-    curl -fLsS \
-        -H "User-Agent: kernel-modules" \
-        -H "Accept: application/vnd.github+json" \
-        "${GITHUB_API_AUTH[@]}" \
-        "https://api.github.com/repos/openzfs/zfs/releases?per_page=100" \
-        -o zfs-releases.json
-
-    ZFS_TAG="$(jq -r \
-        --arg ZMB "zfs-${ZFS_MINOR_VERSION}." \
-        '[ .[] | select(.prerelease==false and .draft==false)
-               | .tag_name | select(startswith($ZMB))
-        ] | .[]' \
-        zfs-releases.json \
-        | grep -E '^zfs-[0-9]+\.[0-9]+\.[0-9]+$' \
-        | sort -V | tail -1)"
-    ZFS_VERSION="${ZFS_TAG#zfs-}"
-else
-    # Default: GitHub's latest-flagged release, resolved via redirect like
-    # the other source-built kmods. This needs no token and follows the
-    # branch upstream designates latest, not whichever branch published
-    # a maintenance release most recently.
-    info "Detecting latest ZFS release..."
-    ZFS_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
-        https://github.com/openzfs/zfs/releases/latest \
-        | sed 's#.*/tag/##')"
-    [[ -n "${ZFS_TAG}" ]] || fail "Could not detect latest ZFS release"
-    [[ "${ZFS_TAG}" =~ ^zfs-[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-        || fail "Latest ZFS release is not a plain stable tag: ${ZFS_TAG}"
-    ZFS_VERSION="${ZFS_TAG#zfs-}"
-fi
-
-[[ -n "$ZFS_VERSION" && "$ZFS_VERSION" != "null" ]] \
-    || fail "Could not resolve ZFS version"
-ok "ZFS version: ${ZFS_VERSION}"
 
 # ── Download tarball + signatures ─────────────────────────────
 BASE_URL="https://github.com/openzfs/zfs/releases/download/zfs-${ZFS_VERSION}"

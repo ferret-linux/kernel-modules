@@ -15,19 +15,10 @@ SOURCE_MODE="snapshot"           # tag | snapshot
 SNAPSHOT_BASE="0"          # version base when upstream has no version tag
 GIT_SUBMODULES="no"
 MODULES=(sc0710)        # .ko files the kmod RPM must contain, signed
+PACKAGES=(sc0710)  # made beside the kmod
 EXTRA_BUILD_DEPS=()
 
-set -Eeuo pipefail
-
-# ── Styling ───────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
-
-say()  { printf "$@"; printf '\n'; }
-info() { say "${CYAN}◈${NC}  $*"; }
-ok()   { say "${GREEN}◆${NC}  $*"; }
-warn() { say "${YELLOW}◇${NC}  $*"; }
-fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
+source "${KMODS_LIB:?run it with .github/scripts/run-recipe.sh}"
 
 say ""
 say "${MAGENTA}${BOLD}  ◈  ${KMOD} kmod build${NC}"
@@ -38,45 +29,36 @@ BUILDROOT="/kernel-modules/rpmbuild"
 SIGNDIR="/tmp/ferret-sign"
 SRC="${BUILDROOT}/BUILD/${KMOD}-src"
 
-# No package upgrades in this buildroot: the module must be built for
-# the kernel in the base image, which is the kernel the images ship.
-
-# ── Detect kernel version ─────────────────────────────────────
-info "Detecting latest kernel version..."
-KERNEL_VERSION="$(rpm -q kernel \
-    --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-    | sort -V | tail -1)"
-[[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
-ok "Kernel version: ${KERNEL_VERSION}"
-
-# ── Install build dependencies ────────────────────────────────
-info "Installing build dependencies..."
-dnf install -y --setopt=install_weak_deps=False \
+# ── What it is built from ─────────────────────────────────────
+# tag:      the highest version tag, e.g. v0.15.4 -> 0.15.4
+# snapshot: the default branch's HEAD
+if [[ "${SOURCE_MODE}" == "tag" ]]; then
+    TAG="$(latest_version_tag "${UPSTREAM}.git")"
+    [[ -n "$TAG" ]] || fail "Could not find a version tag of ${KMOD}"
+    describe_tag "${UPSTREAM}.git" "${TAG}"
+else
+    describe_head "${UPSTREAM}.git"
+fi
+describe_rpms "kmod-${KMOD}-${KERNEL_VERSION}" "${PACKAGES[@]}"
+build_deps \
     kernel-devel-matched-"${KERNEL_VERSION}" \
     gcc make rpm-build git cpio kmod systemd-rpm-macros \
     "${EXTRA_BUILD_DEPS[@]}"
-ok "Build dependencies installed"
+describe_done
 
 mkdir -p "${BUILDROOT}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
 # ── Fetch source and work out the version ─────────────────────
-# tag:      the highest version tag, e.g. v0.15.4 -> 0.15.4
-# snapshot: the default branch's HEAD, versioned like Fedora snapshots
-#           (and like Terra did): <last tag>^<commit date>git.<sha>
+# A snapshot is versioned like Fedora's (and like Terra did):
+# <last tag>^<commit date>git.<sha>
 if [[ "${SOURCE_MODE}" == "tag" ]]; then
-    # The highest plain version tag (v1.2.3 or 1.2.3, no pre-release):
-    # some projects tag releases without publishing GitHub releases.
-    TAG="$(git ls-remote --tags --refs "${UPSTREAM}.git" | sed 's#.*refs/tags/##' \
-        | grep -E '^v?[0-9]+(\.[0-9]+)*$' | sort -V | tail -1 || true)"
-    [[ -n "$TAG" ]] || fail "Could not find a version tag of ${KMOD}"
     info "Cloning ${KMOD} ${TAG}..."
     git clone --depth=1 --branch "${TAG}" "${UPSTREAM}.git" "${SRC}"
     VERSION="$(echo "${TAG#v}" | tr '-' '~')"
 else
     info "Cloning ${KMOD} default branch..."
     git clone --depth=1 "${UPSTREAM}.git" "${SRC}"
-    BASE="$(git ls-remote --tags --refs "${UPSTREAM}.git" | sed 's#.*refs/tags/##' \
-        | grep -E '^v?[0-9]+(\.[0-9]+)*$' | sort -V | tail -1 || true)"
+    BASE="$(latest_version_tag "${UPSTREAM}.git")"
     BASE="${BASE#v}"
     BASE="${BASE:-${SNAPSHOT_BASE:?no version tag upstream and no SNAPSHOT_BASE}}"
     SHA="$(git -C "${SRC}" rev-parse --short=7 HEAD)"

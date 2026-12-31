@@ -3,17 +3,7 @@
 #  openrazer — kmod build script
 # ================================================================
 
-set -Eeuo pipefail
-
-# ── Styling ───────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
-
-say()  { printf "$@"; printf '\n'; }
-info() { say "${CYAN}◈${NC}  $*"; }
-ok()   { say "${GREEN}◆${NC}  $*"; }
-warn() { say "${YELLOW}◇${NC}  $*"; }
-fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
+source "${KMODS_LIB:?run it with .github/scripts/run-recipe.sh}"
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════╗${NC}"
@@ -24,34 +14,18 @@ say ""
 # ── Paths ─────────────────────────────────────────────────────
 BUILDROOT="/kernel-modules/rpmbuild"
 
-# No package upgrades in this buildroot: the module must be built for
-# the kernel in the base image, which is the kernel the images ship.
-
-# ── Detect kernel version ─────────────────────────────────────
-info "Detecting latest kernel version..."
-KERNEL_VERSION="$(rpm -q kernel \
-    --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-    | sort -V | tail -1)"
-[[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
-ok "Kernel version: ${KERNEL_VERSION}"
-
 # ── Detect openrazer version ──────────────────────────────────
-# Resolved via the /releases/latest redirect rather than the REST API:
-# unauthenticated API calls from shared CI runners are rate limited (403),
-# and this needs no token.
 info "Detecting latest openrazer release..."
-OPENRAZER_TAG="$(curl -fsSI -o /dev/null -w '%{redirect_url}' \
-    https://github.com/openrazer/openrazer/releases/latest \
-    | sed 's#.*/tag/##')"
-[[ -n "$OPENRAZER_TAG" ]] || fail "Could not detect latest openrazer release"
+OPENRAZER_TAG="$(latest_release openrazer/openrazer)"
 
 # strip leading v for RPM version field
 OPENRAZER_VERSION="${OPENRAZER_TAG#v}"
 ok "openrazer tag: ${OPENRAZER_TAG} → RPM version: ${OPENRAZER_VERSION}"
 
-# ── Install build dependencies ────────────────────────────────
-info "Installing build dependencies..."
-dnf install -y --setopt=install_weak_deps=False \
+# ── What it is built from ─────────────────────────────────────
+describe_tag "https://github.com/openrazer/openrazer.git" "${OPENRAZER_TAG}"
+describe_rpms "kmod-openrazer-${KERNEL_VERSION}" openrazer-kmod-common
+build_deps \
     kernel-devel-matched-"${KERNEL_VERSION}" \
     gcc \
     make \
@@ -67,7 +41,7 @@ dnf install -y --setopt=install_weak_deps=False \
     python3-devel \
     python3-rpm-macros \
     systemd-rpm-macros
-ok "Build dependencies installed"
+describe_done
 
 # ── Setup rpmbuild dirs ───────────────────────────────────────
 info "Setting up rpmbuild directories..."

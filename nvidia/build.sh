@@ -3,17 +3,7 @@
 #  nvidia — kmod build script
 # ================================================================
 
-set -Eeuo pipefail
-
-# ── Styling ───────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-CYAN='\033[0;36m'; MAGENTA='\033[0;35m'; BOLD='\033[1m'; NC='\033[0m'
-
-say()  { printf "$@"; printf '\n'; }
-info() { say "${CYAN}◈${NC}  $*"; }
-ok()   { say "${GREEN}◆${NC}  $*"; }
-warn() { say "${YELLOW}◇${NC}  $*"; }
-fail() { say "${RED}⦻${NC}  $*" >&2; exit 1; }
+source "${KMODS_LIB:?run it with .github/scripts/run-recipe.sh}"
 
 say ""
 say "${MAGENTA}${BOLD}╔══════════════════════════════════════════╗${NC}"
@@ -24,17 +14,6 @@ say ""
 # ── Make sure /var/tmp exists and is writable ─────────────────
 mkdir -p /var/tmp
 chmod 1777 /var/tmp
-
-# No package upgrades in this buildroot: the module must be built for
-# the kernel in the base image, which is the kernel the images ship.
-
-# ── Detect kernel version ─────────────────────────────────────
-info "Detecting latest kernel version..."
-KERNEL_VERSION="$(rpm -q kernel \
-    --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}\n' \
-    | sort -V | tail -1)"
-[[ -n "$KERNEL_VERSION" ]] || fail "Could not detect kernel version"
-ok "Kernel version: ${KERNEL_VERSION}"
 
 # ── Install dnf5 plugins (required for config-manager) ───────
 info "Installing dnf5 plugins..."
@@ -49,6 +28,11 @@ dnf config-manager setopt fedora-nvidia.enabled=1
 dnf config-manager setopt fedora-nvidia.priority=90
 dnf --refresh makecache
 ok "negativo17 repo added"
+
+# ── What it is built from ─────────────────────────────────────
+describe_dnf akmod-nvidia nvidia-kmod-common
+describe_rpms "kmod-nvidia-${KERNEL_VERSION}" nvidia-kmod-common
+describe_done
 
 # ── Install build deps ────────────────────────────────────────
 info "Installing build dependencies for kernel: ${KERNEL_VERSION}..."
